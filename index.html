@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Banc d'essai maglev — scène 3D</title>
+<meta name="description" content="Simulateur 3D du train maglev : rail en T, levitation par aimants permanents, bobines laterales, fidele au sketch Arduino (15 paires, fenetre active de 6, formule de vitesse identique).">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0F1B24;
+    --panel:#16242F;
+    --panel-2:#1B2C38;
+    --grid:#1E323F;
+    --copper:#E0923D;
+    --copper-dim:#7A5227;
+    --cyan:#4FB8C4;
+    --text:#E8EDF0;
+    --text-muted:#7C93A3;
+    --lcd-bg:#0B1F16;
+    --lcd-fg:#7FE0A0;
+    --magnet-n:#D9524B;
+    --magnet-s:#3E7FD9;
+  }
+  *{box-sizing:border-box;}
+  html{-webkit-text-size-adjust:100%;}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:'IBM Plex Sans',sans-serif;
+    min-height:100vh;
+    padding:36px 20px 60px;
+  }
+  .wrap{max-width:1180px;margin:0 auto;}
+
+  header{margin-bottom:28px;}
+  .eyebrow{
+    font-family:'IBM Plex Mono',monospace;
+    font-size:12px;
+    letter-spacing:.14em;
+    text-transform:uppercase;
+    color:var(--copper);
+    margin:0 0 10px;
+  }
+  h1{
+    font-family:'Space Grotesk',sans-serif;
+    font-weight:700;
+    font-size:clamp(26px,4vw,38px);
+    margin:0 0 10px;
+    letter-spacing:-.01em;
+  }
+  header p{
+    color:var(--text-muted);
+    font-size:15px;
+    line-height:1.6;
+    max-width:680px;
+    margin:0;
+  }
+
+  .layout{
+    display:grid;
+    grid-template-columns:1.9fr 1fr;
+    gap:20px;
+    align-items:start;
+  }
+  @media (max-width:900px){
+    .layout{grid-template-columns:1fr;}
+  }
+
+  .card{
+    background:var(--panel);
+    border:1px solid var(--grid);
+    border-radius:14px;
+    padding:22px;
+  }
+
+  /* ---- Scene 3D ---- */
+  .scene-card h2{
+    font-family:'Space Grotesk',sans-serif;
+    font-size:15px;
+    font-weight:600;
+    margin:0 0 4px;
+  }
+  .scene-card .sub{
+    font-size:12.5px;
+    color:var(--text-muted);
+    margin:0 0 16px;
+  }
+  .scene-wrap{
+    position:relative;
+    width:100%;
+    aspect-ratio:16/10;
+    border-radius:12px;
+    overflow:hidden;
+    background:var(--panel-2);
+    cursor:grab;
+    touch-action:none;
+  }
+  .scene-wrap:active{cursor:grabbing;}
+  .scene-wrap canvas{display:block;width:100%;height:100%;}
+  .scene-loading{
+    position:absolute;inset:0;
+    display:flex;align-items:center;justify-content:center;
+    font-family:'IBM Plex Mono',monospace;
+    font-size:12.5px;color:var(--text-muted);
+    background:var(--panel-2);
+  }
+  .scene-hint{
+    font-family:'IBM Plex Mono',monospace;
+    font-size:11px;color:var(--text-muted);
+    margin-top:9px;letter-spacing:.02em;
+  }
+  .legend{
+    display:flex;gap:18px;margin-top:14px;flex-wrap:wrap;
+    font-size:12px;color:var(--text-muted);
+  }
+  .legend span{display:inline-flex;align-items:center;gap:6px;}
+  .swatch{width:10px;height:10px;border-radius:2px;display:inline-block;}
+  .swatch.rail{background:#5A6E7C;}
+  .swatch.magnet{background:linear-gradient(90deg,var(--magnet-n) 50%,var(--magnet-s) 50%);}
+  .swatch.coil{background:var(--copper);}
+
+  /* ---- Panneau de controle (identique dans sa logique) ---- */
+  .steps{display:flex;gap:6px;margin-bottom:18px;}
+  .step{
+    flex:1;text-align:center;
+    font-family:'IBM Plex Mono',monospace;
+    font-size:10.5px;letter-spacing:.06em;
+    color:var(--text-muted);
+    padding:7px 4px;border-radius:7px;
+    background:var(--panel-2);
+    border:1px solid transparent;
+  }
+  .step.is-active{color:var(--copper);border-color:var(--copper-dim);background:rgba(224,146,61,.08);}
+  .step.is-done{color:var(--cyan);}
+
+  .lcd{
+    background:var(--lcd-bg);
+    border-radius:8px;padding:14px 16px;
+    font-family:'IBM Plex Mono',monospace;
+    color:var(--lcd-fg);
+    box-shadow:inset 0 0 0 1px #06120C, inset 0 2px 10px rgba(0,0,0,.5);
+    margin-bottom:20px;
+  }
+  .lcd-line{font-size:14px;line-height:1.7;white-space:pre;text-shadow:0 0 6px rgba(127,224,160,.35);}
+
+  .knob-zone{text-align:center;margin-bottom:20px;}
+  .knob-zone.hidden{display:none;}
+  .knob-dial{position:relative;width:120px;height:120px;margin:0 auto 6px;}
+  .dial-svg{width:100%;height:100%;}
+  .dial-ring{fill:var(--panel-2);stroke:var(--grid);stroke-width:2;}
+  .dial-needle{stroke:var(--copper);stroke-width:3;stroke-linecap:round;}
+  .dial-hub{fill:var(--copper);}
+  .knob-readout{
+    position:absolute;inset:0;
+    display:flex;align-items:center;justify-content:center;
+    font-family:'IBM Plex Mono',monospace;
+    font-size:13px;font-weight:600;margin-top:26px;
+    color:var(--text);pointer-events:none;
+  }
+  .knob-caption{font-size:12.5px;color:var(--text-muted);margin-top:6px;}
+
+  input[type="range"].knob-range{
+    -webkit-appearance:none;appearance:none;
+    width:100%;height:6px;border-radius:3px;
+    background:var(--panel-2);margin-top:10px;outline-offset:4px;
+  }
+  input[type="range"].knob-range::-webkit-slider-thumb{
+    -webkit-appearance:none;appearance:none;
+    width:18px;height:18px;border-radius:50%;
+    background:var(--copper);border:2px solid #1A2831;cursor:pointer;margin-top:-6px;
+  }
+  input[type="range"].knob-range::-moz-range-thumb{
+    width:18px;height:18px;border-radius:50%;
+    background:var(--copper);border:2px solid #1A2831;cursor:pointer;
+  }
+  input[type="range"].knob-range::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--panel-2);}
+
+  button{
+    font-family:'Space Grotesk',sans-serif;
+    font-size:14px;font-weight:600;border-radius:9px;
+    padding:12px 16px;width:100%;border:none;cursor:pointer;margin-top:8px;
+  }
+  .btn-primary{background:var(--copper);color:#1A0F02;}
+  .btn-primary:hover{background:#EDA353;}
+  .btn-ghost{background:transparent;color:var(--text);border:1px solid var(--grid);}
+  .btn-ghost:hover{border-color:var(--copper-dim);}
+  .hidden{display:none;}
+
+  button:focus-visible, input:focus-visible{outline:2px solid var(--cyan);outline-offset:2px;}
+
+  footer{margin-top:26px;font-size:12px;color:var(--text-muted);}
+  footer code{font-family:'IBM Plex Mono',monospace;background:var(--panel);padding:2px 6px;border-radius:4px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <p class="eyebrow">Simulateur 3D — Pojet Olymiade Physique</p>
+    <h1>essaie virtuel</h1>
+    <p>V1 Train parlevittation et propultion magnétique<code style="font-family:'IBM Plex Mono',monospace">delaie de sureté = 200ms</code>.</p>
+  </header>
+
+  <div class="layout">
+
+    <section class="card scene-card">
+      <h2>Scène 3D — à l'échelle</h2>
+      <p class="sub">70 cm de rail (15 paires × 5 cm) · train de 30 cm</p>
+      <div class="scene-wrap" id="sceneWrap">
+        <div class="scene-loading" id="sceneLoading">Chargement de la scène 3D…</div>
+      </div>
+      <p class="scene-hint">Glissez pour tourner autour · molette pour zoomer</p>
+      <div class="legend">
+        <span><i class="swatch rail"></i> rail en T (structure)</span>
+        <span><i class="swatch magnet"></i> aimants permanents (lévitation)</span>
+        <span><i class="swatch coil"></i> bobines latérales (propulsion + guidage)</span>
+      </div>
+    </section>
+
+    <aside class="card panel-card">
+      <div class="steps" id="steps">
+        <span class="step" data-step="1">01 · Tours</span>
+        <span class="step" data-step="2">02 · Vitesse</span>
+        <span class="step" data-step="3">03 · Course</span>
+        <span class="step" data-step="4">04 · Fin</span>
+      </div>
+
+      <div class="lcd" aria-live="polite">
+        <div class="lcd-line" id="lcdLine1">Nb Allers-Retours</div>
+        <div class="lcd-line" id="lcdLine2">&gt; 1 tours</div>
+      </div>
+
+      <div class="knob-zone" id="knobZone">
+        <div class="knob-dial">
+          <svg class="dial-svg" viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="dial-ring" cx="60" cy="60" r="52"/>
+            <line id="dialNeedle" class="dial-needle" x1="60" y1="60" x2="60" y2="16"/>
+            <circle class="dial-hub" cx="60" cy="60" r="6"/>
+          </svg>
+          <div class="knob-readout" id="knobReadout">1</div>
+        </div>
+        <input type="range" class="knob-range" id="knobInput" min="1" max="20" step="1" value="1" aria-label="Nombre d'allers-retours">
+        <div class="knob-caption" id="knobCaption">Nombre d'allers-retours</div>
+      </div>
+
+      <button class="btn-primary" id="validerBtn">Valider →</button>
+      <button class="btn-ghost hidden" id="stopBtn">Arrêter</button>
+      <button class="btn-ghost hidden" id="resetBtn">Retour au menu ↺</button>
+    </aside>
+
+  </div>
+
+  <footer>
+    Fichier unique (HTML + CSS + JS), sans étape de build — ouvrez-le directement dans Visual Studio Code puis lancez-le avec l'extension « Live Server », ou glissez-le dans un navigateur. Nommé <code>index.html</code>, il fonctionne aussi tel quel sur GitHub Pages.
+  </footer>
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  // ============================================================
+  // PARAMETRES PHYSIQUES (identiques au sketch : 1 unite = 1 cm)
+  // ============================================================
+  const NB_PAIRES = 15;              // nbPaires du sketch
+  const ESPACEMENT = 5;              // cm entre deux paires
+  const TRAIN_LONGUEUR = 30;         // cm
+  const nodeX = (i) => (i - 7) * ESPACEMENT; // centre le rail sur x=0
+
+  // ============================================================
+  // ETAT (identique a la logique du sketch Arduino)
+  // ============================================================
+  const state = {
+    menuStep: 1,
+    nbToursChoisi: 1,
+    vitesse: 0.5,
+    stopRequested: false
+  };
+
+  function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
+  function delaiPasMs(v){ return (0.05/v)*1000; } // formule identique au sketch
+
+  // ============================================================
+  // ELEMENTS DOM (panneau de controle)
+  // ============================================================
+  const lcdLine1  = document.getElementById('lcdLine1');
+  const lcdLine2  = document.getElementById('lcdLine2');
+  const knobZone  = document.getElementById('knobZone');
+  const knobInput = document.getElementById('knobInput');
+  const knobReadout = document.getElementById('knobReadout');
+  const knobCaption = document.getElementById('knobCaption');
+  const dialNeedle = document.getElementById('dialNeedle');
+  const validerBtn = document.getElementById('validerBtn');
+  const stopBtn    = document.getElementById('stopBtn');
+  const resetBtn   = document.getElementById('resetBtn');
+  const stepEls    = [...document.querySelectorAll('.step')];
+
+  function setLcd(l1,l2){ lcdLine1.textContent=l1; lcdLine2.textContent=l2; }
+
+  // ============================================================
+  // SCENE 3D (Three.js r128)
+  // ============================================================
+  const sceneWrap = document.getElementById('sceneWrap');
+  const sceneLoading = document.getElementById('sceneLoading');
+
+  let scene, camera, renderer, trainGroup, shadowBlob;
+  const coilsLeft = [];
+  const coilsRight = [];
+
+  function initScene(){
+    if(typeof THREE === 'undefined'){
+      sceneLoading.textContent = "Impossible de charger Three.js (verifiez la connexion).";
+      return;
+    }
+    sceneLoading.remove();
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1B2C38);
+    scene.fog = new THREE.Fog(0x1B2C38, 90, 240);
+
+    camera = new THREE.PerspectiveCamera(42, 1, 0.1, 500);
+
+    renderer = new THREE.WebGLRenderer({antialias:true});
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 2));
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    sceneWrap.appendChild(renderer.domElement);
+
+    // --- lumieres ---
+    scene.add(new THREE.HemisphereLight(0x8fb8c9, 0x1a2833, 0.9));
+    const key = new THREE.DirectionalLight(0xfff2e0, 1.15);
+    key.position.set(60,90,50);
+    scene.add(key);
+    const rim = new THREE.DirectionalLight(0x4fb8c4, 0.3);
+    rim.position.set(-60,40,-70);
+    scene.add(rim);
+
+    // --- sol de reference ---
+    const grid = new THREE.GridHelper(160, 24, 0x2A4050, 0x223341);
+    grid.position.y = -27;
+    scene.add(grid);
+
+    buildRail();
+    buildCoils();
+    buildTrain();
+
+    positionTrain(0); // position de depart (indexDeBase = 0)
+
+    setupOrbitControls();
+    window.addEventListener('resize', onResize);
+    onResize();
+
+    renderer.setAnimationLoop(renderLoop);
+  }
+
+  function buildRail(){
+    const capLength = NB_PAIRES*ESPACEMENT + 8; // leger debord aux extremites
+    const capThickness = 2.2, capWidth = 15;
+    const stemThickness = 7, stemHeight = 20;
+
+    const railMat = new THREE.MeshStandardMaterial({color:0x4A5C6B, metalness:0.55, roughness:0.42});
+
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(capLength, capThickness, capWidth), railMat);
+    cap.position.y = -capThickness/2;
+    scene.add(cap);
+
+    const stem = new THREE.Mesh(new THREE.BoxGeometry(capLength, stemHeight, stemThickness), railMat);
+    stem.position.y = -capThickness - stemHeight/2;
+    scene.add(stem);
+
+    // --- aimants permanents sur le dessus du rail (levitation) ---
+    const magH = 1.4, magW = 4.5, magD = 6;
+    for(let i=0;i<NB_PAIRES;i+=2){
+      const color = (i/2)%2===0 ? 0xD9524B : 0x3E7FD9;
+      const mat = new THREE.MeshStandardMaterial({color, metalness:0.2, roughness:0.5});
+      const mag = new THREE.Mesh(new THREE.BoxGeometry(magW, magH, magD), mat);
+      mag.position.set(nodeX(i), magH/2, 0);
+      scene.add(mag);
+    }
+
+    // --- flaque sombre au sol, sous le train (suggere l'entrefer) ---
+    const blobMat = new THREE.MeshBasicMaterial({color:0x000000, transparent:true, opacity:0.22});
+    shadowBlob = new THREE.Mesh(new THREE.CircleGeometry(11,24), blobMat);
+    shadowBlob.rotation.x = -Math.PI/2;
+    shadowBlob.position.y = 0.02;
+    shadowBlob.scale.set(1.7,1,1);
+    scene.add(shadowBlob);
+  }
+
+  function buildCoils(){
+    const stemThickness = 7, coilR = 2, coilLen = 1.8, coilY = -8;
+    const zOut = stemThickness/2 + coilLen/2;
+    for(let i=0;i<NB_PAIRES;i++){
+      const geo = new THREE.CylinderGeometry(coilR, coilR, coilLen, 18);
+      const matL = new THREE.MeshStandardMaterial({color:0x7A5227, metalness:0.4, roughness:0.5, emissive:0x000000});
+      const matR = matL.clone();
+      const left = new THREE.Mesh(geo, matL);
+      left.rotation.x = Math.PI/2;
+      left.position.set(nodeX(i), coilY, -zOut);
+      scene.add(left);
+      coilsLeft.push(left);
+
+      const right = new THREE.Mesh(geo, matR);
+      right.rotation.x = Math.PI/2;
+      right.position.set(nodeX(i), coilY, zOut);
+      scene.add(right);
+      coilsRight.push(right);
+    }
+  }
+
+  function buildTrain(){
+    trainGroup = new THREE.Group();
+
+    const levGap = 2.6, tH = 9, tW = 17;
+    const bodyMat = new THREE.MeshStandardMaterial({color:0x24343F, metalness:0.5, roughness:0.32});
+    const body = new THREE.Mesh(new THREE.BoxGeometry(TRAIN_LONGUEUR, tH, tW), bodyMat);
+    body.position.y = levGap + tH/2;
+    trainGroup.add(body);
+
+    // bande d'aimant permanent sous le train (moitie rouge / moitie bleue)
+    const magStripH = 0.8, magStripY = levGap - magStripH/2;
+    const nMat = new THREE.MeshStandardMaterial({color:0xD9524B, metalness:0.2, roughness:0.5});
+    const sMat = new THREE.MeshStandardMaterial({color:0x3E7FD9, metalness:0.2, roughness:0.5});
+    const nHalf = new THREE.Mesh(new THREE.BoxGeometry(TRAIN_LONGUEUR/2 - 0.3, magStripH, tW - 4), nMat);
+    nHalf.position.set(-TRAIN_LONGUEUR/4 - 0.15, magStripY, 0);
+    trainGroup.add(nHalf);
+    const sHalf = new THREE.Mesh(new THREE.BoxGeometry(TRAIN_LONGUEUR/2 - 0.3, magStripH, tW - 4), sMat);
+    sHalf.position.set(TRAIN_LONGUEUR/4 + 0.15, magStripY, 0);
+    trainGroup.add(sHalf);
+
+    // jupes laterales (crochets qui longent le rail)
+    const skirtH = 13, skirtT = 1.3;
+    const skirtMat = new THREE.MeshStandardMaterial({color:0x1D2A33, metalness:0.5, roughness:0.4});
+    const skirtY = levGap - skirtH/2;
+    [-1,1].forEach((side)=>{
+      const skirt = new THREE.Mesh(new THREE.BoxGeometry(TRAIN_LONGUEUR, skirtH, skirtT), skirtMat);
+      skirt.position.set(0, skirtY, side*(tW/2 - 0.7));
+      trainGroup.add(skirt);
+    });
+
+    scene.add(trainGroup);
+  }
+
+  // --- identique a verrouillerBlocAimants(indexDeBase) du sketch ---
+  function positionTrain(indexDeBase){
+    for(let i=0;i<NB_PAIRES;i++){
+      const active = i >= indexDeBase && i < indexDeBase + 6;
+      const col = active ? 0xE0923D : 0x7A5227;
+      const emi = active ? 0xE0923D : 0x000000;
+      coilsLeft[i].material.color.setHex(col);
+      coilsLeft[i].material.emissive.setHex(emi);
+      coilsLeft[i].material.emissiveIntensity = active ? 0.85 : 0;
+      coilsRight[i].material.color.setHex(col);
+      coilsRight[i].material.emissive.setHex(emi);
+      coilsRight[i].material.emissiveIntensity = active ? 0.85 : 0;
+    }
+    const centerIndex = indexDeBase + 2.5;
+    const x = (centerIndex - 7) * ESPACEMENT;
+    trainGroup.position.x = x;
+    shadowBlob.position.x = x;
+  }
+
+  // --- orbite a la souris/au doigt + zoom molette (sans dependance externe) ---
+  let theta = -0.55, phi = 1.15, radius = 108;
+  const target = new THREE.Vector3(0,-5,0);
+  let dragging = false, lastX = 0, lastY = 0;
+
+  function updateCamera(){
+    const x = target.x + radius*Math.sin(phi)*Math.sin(theta);
+    const y = target.y + radius*Math.cos(phi);
+    const z = target.z + radius*Math.sin(phi)*Math.cos(theta);
+    camera.position.set(x,y,z);
+    camera.lookAt(target);
+  }
+
+  function setupOrbitControls(){
+    const el = renderer.domElement;
+    el.addEventListener('pointerdown', (e)=>{
+      dragging = true; lastX = e.clientX; lastY = e.clientY;
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove', (e)=>{
+      if(!dragging) return;
+      const dx = e.clientX - lastX, dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      theta -= dx*0.006;
+      phi = Math.min(Math.max(phi - dy*0.006, 0.35), 1.5);
+      updateCamera();
+    });
+    el.addEventListener('pointerup', ()=>{ dragging = false; });
+    el.addEventListener('pointercancel', ()=>{ dragging = false; });
+    el.addEventListener('wheel', (e)=>{
+      e.preventDefault();
+      radius = Math.min(Math.max(radius + e.deltaY*0.12, 45), 220);
+      updateCamera();
+    }, {passive:false});
+    updateCamera();
+  }
+
+  function onResize(){
+    const w = sceneWrap.clientWidth, h = sceneWrap.clientHeight;
+    if(!w || !h) return;
+    camera.aspect = w/h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w,h);
+  }
+
+  function renderLoop(t){
+    if(trainGroup){
+      trainGroup.position.y = Math.sin(t*0.0016)*0.35; // leger flottement (levitation)
+    }
+    renderer.render(scene, camera);
+  }
+
+  // ============================================================
+  // MACHINE A ETATS DU MENU (identique au sketch)
+  // ============================================================
+  async function executerCourse(){
+    const delai = delaiPasMs(state.vitesse);
+    for(let cycle=0; cycle<state.nbToursChoisi; cycle++){
+      setLcd('Maglev en marche', `Tour ${cycle+1}/${state.nbToursChoisi}`);
+      for(let pos=0; pos<=9; pos++){
+        if(state.stopRequested) return finish();
+        positionTrain(pos);
+        await sleep(delai);
+      }
+      await sleep(200);
+      for(let pos=9; pos>=0; pos--){
+        if(state.stopRequested) return finish();
+        positionTrain(pos);
+        await sleep(delai);
+      }
+      await sleep(200);
+    }
+    finish();
+  }
+
+  function finish(){
+    state.menuStep = 4;
+    positionTrain(0);
+    render();
+  }
+
+  function configureKnobForStep(){
+    if(state.menuStep===1){
+      knobInput.min=1; knobInput.max=20; knobInput.step=1;
+      knobInput.value=state.nbToursChoisi;
+      knobCaption.textContent = "Nombre d'allers-retours";
+      knobInput.setAttribute('aria-label',"Nombre d'allers-retours");
+    } else {
+      knobInput.min=0.10; knobInput.max=2.00; knobInput.step=0.05;
+      knobInput.value=state.vitesse;
+      knobCaption.textContent = 'Vitesse (m/s)';
+      knobInput.setAttribute('aria-label','Vitesse en metres par seconde');
+    }
+    updateKnobVisual();
+  }
+
+  function updateKnobVisual(){
+    const val = parseFloat(knobInput.value);
+    const min = parseFloat(knobInput.min), max = parseFloat(knobInput.max);
+    const frac = (val-min)/(max-min);
+    const angle = -135 + frac*270;
+    dialNeedle.setAttribute('transform', `rotate(${angle} 60 60)`);
+    knobReadout.textContent = state.menuStep===2 ? val.toFixed(2) : Math.round(val);
+  }
+
+  knobInput.addEventListener('input', ()=>{
+    if(state.menuStep===1){
+      state.nbToursChoisi = parseInt(knobInput.value,10);
+      setLcd('Nb Allers-Retours', `> ${state.nbToursChoisi} tours`);
+    } else if(state.menuStep===2){
+      state.vitesse = parseFloat(knobInput.value);
+      setLcd('Vitesse (m/s)', `> ${state.vitesse.toFixed(2)} m/s`);
+    }
+    updateKnobVisual();
+  });
+
+  validerBtn.addEventListener('click', ()=>{
+    if(state.menuStep===1){
+      state.menuStep = 2;
+      render();
+    } else if(state.menuStep===2){
+      state.menuStep = 3;
+      state.stopRequested = false;
+      render();
+      executerCourse();
+    }
+  });
+
+  stopBtn.addEventListener('click', ()=>{ state.stopRequested = true; });
+
+  resetBtn.addEventListener('click', ()=>{
+    state.menuStep = 1;
+    positionTrain(0);
+    render();
+  });
+
+  function render(){
+    stepEls.forEach(s=>{
+      const n = Number(s.dataset.step);
+      s.classList.toggle('is-active', n===state.menuStep);
+      s.classList.toggle('is-done', n<state.menuStep);
+    });
+
+    const onMenu = (state.menuStep===1 || state.menuStep===2);
+    knobZone.classList.toggle('hidden', !onMenu);
+    validerBtn.classList.toggle('hidden', !onMenu);
+    validerBtn.textContent = state.menuStep===1 ? 'Valider →' : 'Lancer la course →';
+    stopBtn.classList.toggle('hidden', state.menuStep!==3);
+    resetBtn.classList.toggle('hidden', state.menuStep!==4);
+
+    if(onMenu) configureKnobForStep();
+    if(state.menuStep===1) setLcd('Nb Allers-Retours', `> ${state.nbToursChoisi} tours`);
+    if(state.menuStep===2) setLcd('Vitesse (m/s)', `> ${state.vitesse.toFixed(2)} m/s`);
+    if(state.menuStep===4) setLcd('Termine !', 'Clic pour menu');
+  }
+
+  initScene();
+  render();
+})();
+</script>
+</body>
+</html>
